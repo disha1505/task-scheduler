@@ -1,0 +1,173 @@
+/**
+ * Core Philosophy: This ruleset enforces a strict user-ownership model where all
+ * user-specific data is isolated within a dedicated data tree. Access is controlled
+ * primarily through path-based security, ensuring that users can only interact with
+ * their own documents. A separate top-level collection is used for public, read-only data.
+ *
+ * Data Structure: The database is organized around a top-level `/users` collection.
+ * Each user's data, including tasks and suggestions, is nested under their unique
+ * user ID path (e.g., `/users/{userId}/tasks/{taskId}`). This hierarchical structure
+ * naturally isolates user data. A separate `/motivational_prompts` collection holds
+ * globally accessible public data.
+ *
+ * Key Security Decisions:
+ * - User data is strictly private. All subcollections under `/users/{userId}` are
+ *   accessible only to the authenticated user who matches the `userId`.
+ * - User listing is explicitly disabled to prevent data scraping and protect user privacy.
+ * - The `/motivational_prompts` collection is configured to be publicly readable by any client
+ *   but is completely locked down from all write operations to protect its integrity.
+ * - Writes are only permitted after authentication and an ownership check.
+ *
+ * Denormalization for Authorization: To ensure fast and simple authorization checks,
+ * relational IDs are denormalized onto documents. For example, a `Task` document
+ * stored at `/users/{userId}/tasks/{taskId}` contains a `userId` field. The rules
+ * enforce that this internal `userId` must match the `userId` from the path, ensuring
+ * data consistency and preventing documents from being moved between users.
+ *
+ * Structural Segregation: The design separates private user data (`/users/{userId}`)
+ * from public data (`/motivational_prompts`). This use of distinct top-level
+ * collections provides a clear and secure boundary, making it easy to apply broad,
+ * performant rules for list operations on each collection.
+ */
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // -------------------------------------------------------------------------
+    // Helper Functions
+    // -------------------------------------------------------------------------
+
+    /**
+     * Checks if the user is authenticated.
+     */
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    /**
+     * Checks if the currently authenticated user's UID matches the provided userId.
+     * This is the primary function for validating document ownership.
+     */
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    /**
+     * Checks for ownership on an existing document. Used for update and delete
+     * operations to prevent acting on documents that do not exist.
+     */
+    function isExistingOwner(userId) {
+      return isOwner(userId) && resource != null;
+    }
+    
+    /**
+     * On create, validates that the new document's internal ID matches the
+     * user ID from the path.
+     */
+    function hasValidUserOwnerIdOnCreate(userId) {
+      return request.resource.data.id == userId;
+    }
+    
+    /**
+     * On update, validates that the document's internal owner ID is immutable.
+     */
+    function userOwnerIdIsImmutable() {
+      return request.resource.data.id == resource.data.id;
+    }
+    
+    /**
+     * On create, validates that the task's internal user ID matches the user
+     * ID from the path, ensuring correct ownership linkage.
+     */
+    function hasCorrectTaskOwnerOnCreate(userId) {
+      return request.resource.data.userId == userId;
+    }
+    
+    /**
+     * On update, validates that the task's user ID is immutable.
+     */
+    function taskOwnerIsImmutable() {
+      return request.resource.data.userId == resource.data.userId;
+    }
+    
+    /**
+     * On create, validates that the suggestion's internal task ID matches the
+     * task ID from the path.
+     */
+    function hasCorrectSuggestionTaskLinkOnCreate(taskId) {
+      return request.resource.data.taskId == taskId;
+    }
+    
+    /**
+     * On update, validates that the suggestion's task ID is immutable.
+     */
+    function suggestionTaskLinkIsImmutable() {
+      return request.resource.data.taskId == resource.data.taskId;
+    }
+
+
+    // -------------------------------------------------------------------------
+    // Collection Rules
+    // -------------------------------------------------------------------------
+
+    /**
+     * @description Manages user profile documents.
+     * @path /users/{userId}
+     * @allow (create) A new user can create their own profile document.
+     * @deny (list) No user can list all documents in the `/users` collection.
+     * @principle Restricts access to a user's own data tree and prevents user enumeration.
+     */
+    match /users/{userId} {
+      allow get: if isOwner(userId);
+      allow list: if false;
+      allow create: if isOwner(userId) && hasValidUserOwnerIdOnCreate(userId);
+      allow update: if isExistingOwner(userId) && userOwnerIdIsImmutable();
+      allow delete: if isExistingOwner(userId);
+
+      /**
+       * @description Manages tasks owned by a specific user.
+       * @path /users/{userId}/tasks/{taskId}
+       * @allow (create) An authenticated user can create a task for themselves.
+       * @deny (get) An authenticated user cannot read tasks belonging to another user.
+       * @principle Enforces document ownership for all operations and validates relational integrity.
+       */
+      match /tasks/{taskId} {
+        allow get: if isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && hasCorrectTaskOwnerOnCreate(userId);
+        allow update: if isExistingOwner(userId) && taskOwnerIsImmutable();
+        allow delete: if isExistingOwner(userId);
+
+        /**
+         * @description Manages intelligent schedule suggestions for a specific task.
+         * @path /users/{userId}/tasks/{taskId}/suggestions/{suggestionId}
+         * @allow (list) The task owner can list all suggestions for their task.
+         * @deny (create) A user cannot create a suggestion for another user's task.
+         * @principle Inherits ownership from the parent document path, ensuring only the task owner can access suggestions.
+         */
+        match /suggestions/{suggestionId} {
+          allow get: if isOwner(userId);
+          allow list: if isOwner(userId);
+          allow create: if isOwner(userId) && hasCorrectSuggestionTaskLinkOnCreate(taskId);
+          allow update: if isExistingOwner(userId) && suggestionTaskLinkIsImmutable();
+          allow delete: if isExistingOwner(userId);
+        }
+      }
+    }
+
+    /**
+     * @description Stores motivational prompts that are available to all users.
+     * @path /motivational_prompts/{promptId}
+     * @allow (get) Any user, signed in or not, can read a motivational prompt.
+     * @deny (create) No user can create a new prompt. This is a read-only collection.
+     * @principle Provides public read access to global data while completely restricting writes to maintain data integrity.
+     */
+    match /motivational_prompts/{promptId} {
+      allow get: if true;
+      allow list: if true;
+      allow create: if false;
+      allow update: if false;
+      allow delete: if false;
+    }
+  }
+}

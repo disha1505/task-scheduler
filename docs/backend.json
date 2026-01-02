@@ -1,0 +1,221 @@
+{
+  "entities": {
+    "User": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "User",
+      "type": "object",
+      "description": "Represents a user within the ClarityFlow Tasks application.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the user.",
+          "format": "uuid"
+        },
+        "email": {
+          "type": "string",
+          "description": "Email address of the user.",
+          "format": "email"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Display name of the user."
+        }
+      },
+      "required": [
+        "id",
+        "email",
+        "displayName"
+      ]
+    },
+    "Task": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "Task",
+      "type": "object",
+      "description": "Represents a task within the ClarityFlow Tasks application.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the task."
+        },
+        "userId": {
+          "type": "string",
+          "description": "Reference to User. (Relationship: User 1:N Task)"
+        },
+        "title": {
+          "type": "string",
+          "description": "Title of the task."
+        },
+        "description": {
+          "type": "string",
+          "description": "Detailed description of the task."
+        },
+        "dueDate": {
+          "type": "string",
+          "description": "The date and time the task is due.",
+          "format": "date-time"
+        },
+        "priority": {
+          "type": "string",
+          "description": "Priority level of the task (High, Medium, Low)."
+        },
+        "status": {
+          "type": "string",
+          "description": "Current status of the task (Pending, Completed)."
+        },
+        "creationDate": {
+          "type": "string",
+          "description": "The date and time the task was created.",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "userId",
+        "title",
+        "description",
+        "dueDate",
+        "priority",
+        "status",
+        "creationDate"
+      ]
+    },
+    "MotivationalPrompt": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "MotivationalPrompt",
+      "type": "object",
+      "description": "Represents a motivational prompt to encourage the user.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the motivational prompt."
+        },
+        "text": {
+          "type": "string",
+          "description": "The text of the motivational prompt."
+        }
+      },
+      "required": [
+        "id",
+        "text"
+      ]
+    },
+    "IntelligentScheduleSuggestion": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "IntelligentScheduleSuggestion",
+      "type": "object",
+      "description": "Represents a suggested due date for a task based on intelligent analysis.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the schedule suggestion."
+        },
+        "taskId": {
+          "type": "string",
+          "description": "Reference to Task. (Relationship: Task 1:1 IntelligentScheduleSuggestion)"
+        },
+        "suggestedDueDate": {
+          "type": "string",
+          "description": "The suggested due date and time for the task.",
+          "format": "date-time"
+        },
+        "reasoning": {
+          "type": "string",
+          "description": "Explanation for why this due date was suggested."
+        }
+      },
+      "required": [
+        "id",
+        "taskId",
+        "suggestedDueDate",
+        "reasoning"
+      ]
+    }
+  },
+  "auth": {
+    "providers": [
+      "password",
+      "anonymous"
+    ]
+  },
+  "firestore": {
+    "structure": [
+      {
+        "path": "/users/{userId}",
+        "definition": {
+          "entityName": "User",
+          "schema": {
+            "$ref": "#/backend/entities/User"
+          },
+          "description": "Stores user profiles.  Accessible only by the user with matching userId.",
+          "params": [
+            {
+              "name": "userId",
+              "description": "The unique identifier for the user."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/users/{userId}/tasks/{taskId}",
+        "definition": {
+          "entityName": "Task",
+          "schema": {
+            "$ref": "#/backend/entities/Task"
+          },
+          "description": "Stores tasks associated with a specific user. Includes denormalized 'userId' for authorization independence.",
+          "params": [
+            {
+              "name": "userId",
+              "description": "The unique identifier for the user."
+            },
+            {
+              "name": "taskId",
+              "description": "The unique identifier for the task."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/users/{userId}/tasks/{taskId}/suggestions/{suggestionId}",
+        "definition": {
+          "entityName": "IntelligentScheduleSuggestion",
+          "schema": {
+            "$ref": "#/backend/entities/IntelligentScheduleSuggestion"
+          },
+          "description": "Stores intelligent schedule suggestions for a specific task. Accessible only by the owner of the task.",
+          "params": [
+            {
+              "name": "userId",
+              "description": "The unique identifier for the user."
+            },
+            {
+              "name": "taskId",
+              "description": "The unique identifier for the task."
+            },
+            {
+              "name": "suggestionId",
+              "description": "The unique identifier for the schedule suggestion."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/motivational_prompts/{promptId}",
+        "definition": {
+          "entityName": "MotivationalPrompt",
+          "schema": {
+            "$ref": "#/backend/entities/MotivationalPrompt"
+          },
+          "description": "Stores motivational prompts available to all users.",
+          "params": [
+            {
+              "name": "promptId",
+              "description": "The unique identifier for the motivational prompt."
+            }
+          ]
+        }
+      }
+    ],
+    "reasoning": "The Firestore data structure is designed to ensure security, scalability, and ease of debugging, while adhering to the principles of Authorization Independence, Clarity of Intent, DBAC (Database-Based Access Control), and QAPs (Rules are not Filters). We avoid hierarchical authorization dependencies by denormalizing data where necessary, specifically within the Task collection.\n\nUser data is stored in a dedicated collection (`/users/{userId}`) based on path-based ownership, ensuring that only the authenticated user can access their own data. Tasks are stored in a subcollection under each user (`/users/{userId}/tasks/{taskId}`), continuing the hierarchical path structure for user-owned data. This structure facilitates easy enforcement of security rules based on the authenticated user's ID. IntelligentScheduleSuggestions are also stored as subcollections under tasks (`/users/{userId}/tasks/{taskId}/suggestions/{suggestionId}`) to maintain a clear hierarchy.\n\nMotivationalPrompts are stored in a top-level collection (`/motivational_prompts/{promptId}`). While these prompts are global, this segregation allows for distinct security rules if needed in the future (e.g., admin-only modification).\n\nThis structure supports QAPs by ensuring that list operations on tasks are filtered by the user ID in the path, preventing unauthorized access to other users' tasks. The use of path-based ownership for tasks simplifies security rules, making them more robust and easier to debug."
+  }
+}
